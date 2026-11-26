@@ -55,10 +55,10 @@ const assistantResponses = (messages) => messages.filter((message) => message.ro
   .flatMap((message) => message.content.filter((part) => part.type === "text").map((part) => JSON.parse(part.text)));
 
 
-function put(root, name, config) {
+function put(root, name, config, file = "agent.json") {
   const dir = join(root, "agents", name);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "agent.json"), JSON.stringify(config));
+  writeFileSync(join(dir, file), JSON.stringify(config));
   return dir;
 }
 function skill(dir, name, text) {
@@ -95,6 +95,92 @@ test("project agents require trust and replace personal agents", t => {
  put(agentDir,"bad",{scope:"main"});
  assert.match(run("check").stderr,/unknown field scope/);
 });
+test("agent overrides layer by scope and full definitions start fresh", t => {
+ const {cwd, agentDir, run} = setup(t);
+ const project = join(cwd, ".pi");
+ put(agentDir, "code-review", {model: "profile-test/second", thinkingLevel: "high"}, "override.json");
+ const projectDir = put(project, "code-review", {thinkingLevel: "low", tools: ["read"]}, "override.json");
+ const check = (trust, text = "check") => assistantResponses(run(trust, "--agent-profile", "code-review", text).messages)[0];
+ const personal = check("--no-approve", "/skill:review-diff");
+ assert.equal(personal.model, "second");
+ assert.equal(personal.reasoning, "high");
+ assert.ok(personal.tools.includes("grep"));
+ assert.match(personal.text, /<skill name="review-diff"/);
+ const layered = check("--approve");
+ assert.equal(layered.model, "second");
+ assert.equal(layered.reasoning, "low");
+ assert.ok(layered.tools.includes("read"));
+ assert.ok(!layered.tools.includes("grep"));
+ assert.match(layered.prompt, /Use the shell only to inspect code/);
+ rmSync(join(projectDir, "override.json"));
+ put(project, "code-review", {systemPrompt: "PROJECT REVIEW", tools: [], subagents: "disabled"});
+ const replacement = check("--approve");
+ assert.equal(replacement.model, "first");
+ assert.deepEqual(replacement.tools, []);
+ assert.match(replacement.prompt, /PROJECT REVIEW/);
+ assert.doesNotMatch(replacement.prompt, /review-diff/);
+});
+
+test("agent overrides distinguish omission, null resets, and empty lists", t => {
+ const {cwd, agentDir, run} = setup(t, true);
+ const project = join(cwd, ".pi");
+ put(agentDir, "helper", {canBeMainAgent: false, model: "profile-test/second", tools: ["read"], subagents: "disabled"});
+ put(project, "helper", {tools: []}, "override.json");
+ const check = (...args) => run("--approve", "--agent-profile", "helper", ...args);
+ assert.match(check("check").stderr, /subagent-only/);
+ put(project, "helper", {canBeMainAgent: null, model: null, tools: [], subagents: null}, "override.json");
+ const out = check("check", "delegate other");
+ const [response] = assistantResponses(out.messages);
+ assert.equal(response.model, "first");
+ assert.ok(!response.tools.includes("read"));
+ assert.equal(out.messages.find(m => m.role === "toolResult").isError, false);
+ put(project, "helper", {canBeMainAgent: null, subagents: []}, "override.json");
+ assert.equal(check("delegate other").messages.find(m => m.role === "toolResult").isError, true);
+});
+
+test("agent overrides warn without applying invalid or orphaned patches", t => {
+ const {cwd, agentDir, run} = setup(t);
+ const project = join(cwd, ".pi");
+ put(agentDir, "orphan", {}, "override.json");
+ put(agentDir, "code-review", {systemPrompt: "BAD PERSONAL PATCH", thinkingLevl: "high"}, "override.json");
+ put(project, "code-review", {systemPrompt: "BAD PROJECT PATCH", tools: false}, "override.json");
+ put(agentDir, "null-definition", {model: null});
+ put(agentDir, "helper", {systemPrompt: "IGNORED CONFLICTING PATCH"}, "override.json");
+ const out = run("--approve", "--agent-profile", "code-review", "check", "/agent helper", "check");
+ const [review, helper] = assistantResponses(out.messages);
+ assert.match(out.stderr, /orphan[/\\\\]override\.json: .*no base agent/);
+ assert.match(out.stderr, /code-review[/\\\\]override\.json: unknown field thinkingLevl/);
+ assert.match(out.stderr, /code-review[/\\\\]override\.json: tools must be an array/);
+ assert.match(out.stderr, /null-definition.*model must be nonempty text/);
+ assert.match(out.stderr, /helper.*both agent\.json and override\.json/);
+ assert.match(review.prompt, /Use the shell only to inspect code/);
+ assert.doesNotMatch(review.prompt, /BAD (PERSONAL|PROJECT) PATCH/);
+ assert.match(helper.prompt, /HELPER PROMPT/);
+ assert.doesNotMatch(helper.prompt, /IGNORED CONFLICTING PATCH/);
+});
+
+test("agent overrides reach delegated agents without changing bundled skills", t => {
+ const {cwd, agentDir, run} = setup(t, true);
+ const project = join(cwd, ".pi");
+ const base = put(agentDir, "helper", {tools: ["read"], subagents: "disabled"});
+ skill(base, "child-base", "CHILD BASE SKILL");
+ put(project, "lead", {subagents: ["helper", "missing"], systemPrompt: "PATCHED LEAD"}, "override.json");
+ const patch = put(project, "helper", {model: "profile-test/second", systemPrompt: "PATCHED CHILD"}, "override.json");
+ skill(patch, "ignored-child", "IGNORED CHILD SKILL");
+ const out = run("--approve", "--agent-profile", "lead", "check", "delegate helper", "delegate missing");
+ assert.match(assistantResponses(out.messages)[0].prompt, /PATCHED LEAD/);
+ assert.match(out.stderr, /Agent lead lists undefined subagent missing/);
+ assert.match(out.stderr, /helper.*ignor.*skills\//i);
+ const [result, missing] = out.messages.filter(m => m.role === "toolResult");
+ assert.equal(result.isError, false, result.content[0].text);
+ const child = JSON.parse(result.content[0].text);
+ assert.equal(child.model, "second");
+ assert.match(child.prompt, /PATCHED CHILD/);
+ assert.match(child.prompt, /CHILD BASE SKILL/);
+ assert.doesNotMatch(child.prompt, /IGNORED CHILD SKILL/);
+ assert.equal(missing.isError, true);
+});
+
 test("availability booleans default true and main selection rejects false", t => {
  const {agentDir, run} = setup(t);
  put(agentDir,"onlychild",{canBeMainAgent:false});

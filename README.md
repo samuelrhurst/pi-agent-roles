@@ -17,7 +17,7 @@ Do not separately load another copy of these extensions. Web access may require 
 
 ## Agent folders
 
-Agents live in `agents/<id>/` in this package, `~/.pi/agent/agents/<id>/` for personal agents (or the custom Pi agent directory), and `.pi/agents/<id>/` in trusted projects. Project > personal > built-in, replacing whole definitions, not individual fields. Malformed folders warn and are skipped. Discovery happens on startup, `/new`, and `/reload`.
+Agents live in `agents/<id>/` in this package, `~/.pi/agent/agents/<id>/` for personal agents (or the custom Pi agent directory), and `.pi/agents/<id>/` in trusted projects. Discovery happens on startup, `/new`, and `/reload`. An `agent.json` defines a whole role and replaces any lower-priority definition and overrides for the same ID.
 
 ```text
 foo/
@@ -46,6 +46,22 @@ The folder name is the ID (lowercase letters, digits, hyphens and underscores, s
 `subagents` omitted allows any enabled agent with `canBeSubagent: true`; `"disabled"` disables delegation; an array allows only those IDs (`[]` allows none). Main-session availability is independent of delegation eligibility. Generic pi-subagents calls in main sessions are blocked in favor of `delegate_agent`. Child native calls are restricted to allowed configured agent IDs, fresh context, and foreground execution; management, arbitrary inline definitions and workflow calls are blocked.
 
 Optional fields: `model` (exact provider/model ID), `thinkingLevel`, `systemPrompt`, `tools`, `description`. Omitted model/thinking/tools restore the captured baseline in main sessions; child model/thinking inherit the current parent, and child tools use pi-subagents defaults. No agent is automatically selected. The old `agent-profiles.json`, `scope`, and its `defaultProfile` setting are no longer read; migrate entries into folders and use `--agent-profile` or saved selection.
+
+### Override settings without replacing a role
+
+To tune the built-in `code-review` role, put this in `~/.pi/agent/agents/code-review/override.json`:
+
+```json
+{
+  "thinkingLevel": "high"
+}
+```
+
+Overrides apply to an existing role in built-in → personal → trusted project order. A trusted project can add its own `override.json` to replace just the fields it sets. Use either `agent.json` or `override.json` in each agent folder; if both exist, Pi warns and uses `agent.json`.
+
+You can override any `agent.json` field. Omit a field to inherit it, supply a value to replace it, or use `null` to reset it to the behavior of an omitted field in a full definition. Lists replace rather than merge: for example, `"subagents": []` allows no delegates, while `"subagents": null` restores default delegation. The `skills` field controls global skills; bundled skills come from the winning `agent.json` folder. A `skills/` directory next to an `override.json` is ignored with a warning.
+
+Malformed overrides or overrides without a base role warn and are skipped as a whole. A missing subagent reference warns and leaves that delegate unavailable without undoing the other changes. Run `/reload` after editing.
 
 ## Built-ins
 
