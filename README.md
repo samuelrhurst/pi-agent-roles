@@ -4,7 +4,7 @@ Pi starts with the `default` agent unless the session has a saved selection or `
 
 ## Install
 
-Requires Pi 1.6 or newer. `pi install npm:pi-agent-roles` (when published), or install this Git repository. The package includes pinned, bundled `pi-subagents` and `pi-web-access` dependencies and explicitly loads their extension entry points.
+Requires Pi 1.6 or newer. `pi install npm:pi-agent-roles` (when published), or install this Git repository. The package bundles pinned versions of `pi-subagents` and `pi-web-access`. It loads both extensions and exposes the bundled `pi-subagents` skills and prompt templates, so no standalone Pi installs are needed.
 
 For a local checkout, install dependencies first (Pi does not install dependencies for local paths):
 

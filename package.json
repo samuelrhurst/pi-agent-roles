@@ -23,7 +23,11 @@
       "./src/index.ts"
     ],
     "skills": [
-      "./skills"
+      "./skills",
+      "./node_modules/pi-subagents/skills"
+    ],
+    "prompts": [
+      "./node_modules/pi-subagents/prompts"
     ]
   },
   "peerDependencies": {

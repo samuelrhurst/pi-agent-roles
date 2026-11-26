@@ -208,6 +208,16 @@ test("fresh sessions activate default unless explicitly overridden or disabled",
  put(agentDir, "default", { enabled: false });
  assert.ok(!check().tools.includes("delegate_agent"));
 });
+test("the package exposes pi-subagents skills and prompt templates without a standalone install", t => {
+ const {run} = setup(t,false,true);
+ const out = run("--agent-profile", "off", "/skill:council-mode", "/council test decision");
+ const [skill, template] = assistantResponses(out.messages);
+ assert.match(skill.prompt, /<name>pi-subagents<\/name>/);
+ assert.match(skill.text, /<skill name="council-mode"/);
+ assert.match(template.text, /Run a bounded, supervisor-mediated council/);
+ assert.match(template.text, /test decision/);
+ assert.doesNotMatch(out.stderr, /Failed to load extension|conflicts with/);
+});
 test("delegation uses child config and rejects agents outside list",t=>{
  const {run}=setup(t,true);
  const out=run("--agent-profile","lead","delegate helper","delegate other");
