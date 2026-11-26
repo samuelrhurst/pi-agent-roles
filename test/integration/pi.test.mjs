@@ -194,7 +194,19 @@ test("built-in bundled skills and web tools load from package", t => {
  assert.match(response.text,/design tree/);
  assert.ok(response.tools.includes("web_search"),out.stderr);
  assert.ok(!response.tools.includes("subagent"));
- for(const name of ["research","default"]) assert.ok(assistantResponses(run("--agent-profile",name,"check").messages)[0].tools.includes("web_search"));
+ assert.ok(assistantResponses(run("--agent-profile", "research", "check").messages)[0].tools.includes("web_search"));
+});
+test("fresh sessions activate default unless explicitly overridden or disabled", t => {
+ const { agentDir, run } = setup(t, false, true);
+ const check = (...args) => assistantResponses(run(...args, "check").messages)[0];
+ assert.ok(check().tools.includes("web_search"));
+ assert.ok(check().tools.includes("delegate_agent"));
+ assert.ok(!check("--agent-profile", "off").tools.includes("delegate_agent"));
+ put(agentDir, "default", { systemPrompt: "PERSONAL DEFAULT", subagents: "disabled" });
+ assert.match(check().prompt, /PERSONAL DEFAULT/);
+ assert.match(check("--agent-profile", "helper").prompt, /HELPER PROMPT/);
+ put(agentDir, "default", { enabled: false });
+ assert.ok(!check().tools.includes("delegate_agent"));
 });
 test("delegation uses child config and rejects agents outside list",t=>{
  const {run}=setup(t,true);
@@ -269,6 +281,9 @@ test("a saved session restores its profile and its baseline", (t) => {
   assert.deepEqual(restored.tools, []);
   assert.doesNotMatch(reset.prompt, /HELPER PROMPT/);
   assert.ok(reset.tools.includes("write"));
+  const [off] = assistantResponses(run("--session", session, "resume while off").messages);
+  assert.ok(!off.tools.includes("delegate_agent"));
+  assert.doesNotMatch(off.prompt, /HELPER PROMPT/);
 });
 
 test("nested calls reject disallowed, main-only, and unknown targets", t => {

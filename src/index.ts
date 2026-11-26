@@ -42,6 +42,11 @@ export default function agentProfiles(pi: ExtensionAPI, child?: { name: string; 
   }
 
   const childContext = !!child;
+  function startupDefault(): string | undefined {
+    const candidate = profiles.get("default");
+    if (!childContext && candidate && !mainUnavailable(candidate)) return "default";
+  }
+
   function registerChildren(ctx: ExtensionContext) {
     clearChildren();
     const errors = new Set<string>();
@@ -181,7 +186,7 @@ export default function agentProfiles(pi: ExtensionAPI, child?: { name: string; 
     baseline = saved?.baseline ?? snapshot(ctx);
     const flag = pi.getFlag("agent-profile");
     const fromFlag = typeof flag === "string" && event.reason === "startup";
-    const name = child?.name ?? (fromFlag ? flag : saved?.name);
+    const name = child?.name ?? (fromFlag ? flag : saved?.name ?? startupDefault());
     if (name !== undefined) {
       try {
         await apply(name, ctx, fromFlag || !saved);
@@ -237,7 +242,7 @@ export default function agentProfiles(pi: ExtensionAPI, child?: { name: string; 
       return;
     }
     try {
-      await apply(saved?.name ?? "off", ctx, false);
+      await apply(saved?.name ?? startupDefault() ?? "off", ctx, false);
     } catch (error) {
       active = undefined;
       clearChildren();

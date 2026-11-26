@@ -1,6 +1,6 @@
 # Pi Agent Roles
 
-Switch agents with `/agent <id>` without starting a new conversation. `/agent off` restores the captured Pi settings. Shift+Tab cycles agents; `/agent` or Ctrl+. opens the picker. `--agent-profile <id>` selects an agent at startup; resumed sessions remember their selection.
+Pi starts with the `default` agent unless the session has a saved selection or `--agent-profile <id>` overrides it. Switch agents with `/agent <id>` without starting a new conversation. `/agent off` restores the captured Pi settings and stays off when that session resumes. To start with no agent, use `--agent-profile off`. Shift+Tab cycles agents; `/agent` or Ctrl+. opens the picker.
 
 ## Install
 
@@ -45,7 +45,7 @@ The folder name is the ID (lowercase letters, digits, hyphens and underscores, s
 
 `subagents` omitted allows any enabled agent with `canBeSubagent: true`; `"disabled"` disables delegation; an array allows only those IDs (`[]` allows none). Main-session availability is independent of delegation eligibility. Generic pi-subagents calls in main sessions are blocked in favor of `delegate_agent`. Child native calls are restricted to allowed configured agent IDs, fresh context, and foreground execution; management, arbitrary inline definitions and workflow calls are blocked.
 
-Optional fields: `model` (exact provider/model ID), `thinkingLevel`, `systemPrompt`, `tools`, `description`. Omitted model/thinking/tools restore the captured baseline in main sessions; child model/thinking inherit the current parent, and child tools use pi-subagents defaults. No agent is automatically selected. The old `agent-profiles.json`, `scope`, and its `defaultProfile` setting are no longer read; migrate entries into folders and use `--agent-profile` or saved selection.
+Optional fields: `model` (exact provider/model ID), `thinkingLevel`, `systemPrompt`, `tools`, `description`. Omitted model/thinking/tools restore the captured baseline in main sessions; child model/thinking inherit the current parent, and child tools use pi-subagents defaults. The usual project and personal overrides apply to `default`. If it is disabled or unavailable as a main agent, Pi starts without a role unless another role was selected. The old `agent-profiles.json`, `scope`, and its `defaultProfile` setting are no longer read; migrate entries into folders.
 
 ### Override settings without replacing a role
 
