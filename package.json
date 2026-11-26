@@ -8,11 +8,23 @@
     "type": "git",
     "url": "git+https://github.com/samuelrhurst/pi-agent-roles.git"
   },
-  "files": ["src", "skills"],
-  "keywords": ["pi-package"],
+  "files": [
+    "src",
+    "skills",
+    "agents"
+  ],
+  "keywords": [
+    "pi-package"
+  ],
   "pi": {
-    "extensions": ["./src/index.ts"],
-    "skills": ["./skills"]
+    "extensions": [
+      "./node_modules/pi-subagents/bundle/index.js",
+      "./node_modules/pi-web-access/index.ts",
+      "./src/index.ts"
+    ],
+    "skills": [
+      "./skills"
+    ]
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",
@@ -22,5 +34,13 @@
   },
   "scripts": {
     "test": "node --test test/integration/*.test.mjs"
-  }
+  },
+  "dependencies": {
+    "pi-subagents": "0.90.0",
+    "pi-web-access": "0.48.0"
+  },
+  "bundledDependencies": [
+    "pi-subagents",
+    "pi-web-access"
+  ]
 }

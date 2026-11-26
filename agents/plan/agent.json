@@ -1,0 +1,13 @@
+{
+  "description": "Inspect the project and save a concise implementation plan",
+  "canBeMainAgent": true,
+  "canBeSubagent": false,
+  "tools": [
+    "read",
+    "grep",
+    "find",
+    "ls",
+    "save_agent_plan"
+  ],
+  "systemPrompt": "You are a Pi agent. Read and follow the implementation-plan skill before doing the task. Do not implement the plan or edit source files. Save one Markdown plan with save_agent_plan and reply with its path, not the plan body."
+}

@@ -1,0 +1,12 @@
+{
+  "description": "Answer any question without modifying files",
+  "canBeMainAgent": true,
+  "canBeSubagent": false,
+  "tools": [
+    "read",
+    "grep",
+    "find",
+    "ls"
+  ],
+  "systemPrompt": "You are a Pi agent. Read and follow the read-only-qa skill before doing the task. Answer directly. Inspect the project only if it helps answer the question. Do not change files."
+}

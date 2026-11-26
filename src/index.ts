@@ -1,22 +1,25 @@
 import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { CONFIG_DIR_NAME, getAgentDir, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
-import { builtinProfiles, planToolName } from "./builtins.ts";
-import { registerChild, runSubagent } from "./delegate.ts";
+import { planToolName } from "./builtins.ts";
+import { registerChild, runSubagent, createAdapterNames, type AdapterNames } from "./delegate.ts";
 import { registerPlanTool } from "./plans.ts";
 import { allowedSubagents, loadProfiles, splitModel, type Profile, type ThinkingLevel } from "./profiles.ts";
 
 const stateKey = "pi-agent-profiles";
 const toolName = "delegate_agent";
-const configFile = "agent-profiles.json";
+const configFile = "agents";
+const isGenericDelegation = (name: string) => name === "subagent";
 
 type Baseline = { model?: string; thinkingLevel: ThinkingLevel; tools: string[] };
 type Selection = { name: string; baseline: Baseline };
 
-export default function agentProfiles(pi: ExtensionAPI) {
+export default function agentProfiles(pi: ExtensionAPI, child?: { name: string; profiles: [string, Profile][]; adapters: AdapterNames }) {
   let profiles = new Map<string, Profile>();
   let active: string | undefined;
+  let adapters: AdapterNames = child?.adapters ?? {};
   let baseline: Baseline;
   let switching = false;
   let startupError: string | undefined;
@@ -29,24 +32,23 @@ export default function agentProfiles(pi: ExtensionAPI) {
 
   function mainUnavailable(profile: Profile | undefined): string | undefined {
     if (profile?.enabled === false) return "Agent profile is disabled";
-    if (profile?.scope === "subagent") return "Agent profile is subagent-only";
+    if (profile?.canBeMainAgent === false) return "Agent profile is subagent-only";
   }
-  const children = () => [...registrations.keys()];
+  const children = () => allowedSubagents(profiles, active).filter(name => registrations.has(name));
 
   function clearChildren() {
     for (const registration of registrations.values()) registration.dispose();
     registrations.clear();
   }
 
+  const childContext = !!child;
   function registerChildren(ctx: ExtensionContext) {
     clearChildren();
     const errors = new Set<string>();
-    for (const name of allowedSubagents(profiles, active)) {
-      const child = profiles.get(name);
-      if (!child) continue;
+    for (const [name, child] of profiles) {
+      if (child.enabled === false || child.canBeSubagent === false) continue;
       try {
-        const optional = profile() === builtinProfiles.build || profile() === builtinProfiles.debug;
-        const registration = registerChild(pi, name, child, optional);
+        const registration = registerChild(pi, name, child, profiles, adapters, !childContext);
         if (registration) registrations.set(name, registration);
       } catch (error) {
         errors.add((error as Error).message);
@@ -70,15 +72,20 @@ export default function agentProfiles(pi: ExtensionAPI) {
   }
 
   function selectTools() {
-    const tools = (profile()?.tools ?? baseline.tools).filter((name) => name !== toolName);
-    if (children().length) tools.push(toolName);
+    const tools = (profile()?.tools ?? baseline.tools).filter((name) => name !== toolName && (!active || !isGenericDelegation(name)));
+    if (active === "default" && !profile()?.tools) {
+      for (const name of ["web_search", "fetch_content", "get_search_content", "source_check"]) if (!tools.includes(name)) tools.push(name);
+    }
+    if (children().length) {
+      tools.push(child ? "subagent" : toolName);
+    }
     pi.setActiveTools(tools);
   }
 
   async function apply(name: string, ctx: ExtensionContext, persist: boolean) {
     const next = profiles.get(name);
     if (!next && name !== "off") throw new Error(`Unknown agent profile: ${name}`);
-    const unavailable = mainUnavailable(next);
+    const unavailable = child ? (next?.canBeSubagent === false ? "Agent cannot be a subagent" : undefined) : mainUnavailable(next);
     if (unavailable) throw new Error(`${unavailable}: ${name}`);
     const target = next?.model ?? baseline.model;
     if (target) {
@@ -165,17 +172,16 @@ export default function agentProfiles(pi: ExtensionAPI) {
   pi.on("session_start", async (event, ctx) => {
     const paths = [join(getAgentDir(), configFile)];
     if (ctx.isProjectTrusted()) paths.push(join(ctx.cwd, CONFIG_DIR_NAME, configFile));
-    const loaded = loadProfiles(paths);
+    const loaded = child ? { profiles: new Map(child.profiles), errors: [] } : loadProfiles(paths);
     profiles = loaded.profiles;
+    if (!child) adapters = createAdapterNames(profiles);
     for (const error of loaded.errors) warn(ctx, error);
 
     const saved = savedSelection(ctx);
     baseline = saved?.baseline ?? snapshot(ctx);
     const flag = pi.getFlag("agent-profile");
     const fromFlag = typeof flag === "string" && event.reason === "startup";
-    const fresh = event.reason === "new" || (event.reason === "startup" &&
-      !ctx.sessionManager.getEntries().some((entry) => entry.type === "message"));
-    const name = fromFlag ? flag : saved?.name ?? (fresh ? loaded.defaultProfile : undefined);
+    const name = child?.name ?? (fromFlag ? flag : saved?.name);
     if (name !== undefined) {
       try {
         await apply(name, ctx, fromFlag || !saved);
@@ -242,13 +248,20 @@ export default function agentProfiles(pi: ExtensionAPI) {
   });
 
   pi.on("input", (event, ctx) => {
-    const skills = profile()?.skills;
+    const current = profile();
+    const skills = current ? [...(current.skills ?? []), ...(current.bundledSkills ?? []).map(skill => skill.name)] : undefined;
     const skillName = /^\/skill:([^\s]+)/.exec(event.text.trimStart())?.[1];
     const reason = startupError ?? (switching ? "Agent profile is switching. Try again shortly." : undefined)
       ?? (skillName && skills && !skills.includes(skillName) ? `Skill ${skillName} is not enabled for ${active}.` : undefined);
     if (reason) {
       warn(ctx, reason);
       return { action: "handled" };
+    }
+    const bundled = current?.bundledSkills?.find(skill => skill.name === skillName);
+    if (bundled) {
+      const body = readFileSync(bundled.filePath, "utf8").replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, "");
+      const args = event.text.trimStart().slice(`/skill:${skillName}`.length).trim();
+      return { action: "transform", text: `<skill name="${bundled.name}" location="${bundled.filePath}">\nBase directory: ${bundled.baseDir}\n${body}\n</skill>\n${args}` };
     }
   });
 
@@ -257,21 +270,32 @@ export default function agentProfiles(pi: ExtensionAPI) {
     if (!current) return;
     const options = event.systemPromptOptions;
     if (current.systemPrompt) options.customPrompt = current.systemPrompt;
-    const skills = current.skills;
-    if (skills) options.skills = options.skills.filter((skill) => skills.includes(skill.name));
+    const bundled = current.bundledSkills ?? [];
+    options.skills = [...options.skills.filter(skill => (current.skills ?? []).includes(skill.name) && !bundled.some(local => local.name === skill.name)), ...bundled];
     const allowed = children();
-    if (current.tools || allowed.length) {
+    if (current) {
       // Resolve at each run too: tools such as MCP tools may register after session_start.
-      if (current.tools) selectTools();
-      else if (!pi.getActiveTools().includes(toolName)) pi.setActiveTools([...pi.getActiveTools(), toolName]);
+      selectTools();
       options.selectedTools = pi.getActiveTools();
     }
-    if (allowed.length && options.selectedTools.includes(toolName)) {
-      options.sections.agent_delegation = `Profiles available via ${toolName}: ${allowed.join(", ")}.`;
+    if (allowed.length) {
+      options.sections.agent_delegation = `Agents available via ${child ? "subagent" : toolName}: ${allowed.join(", ")}.`;
     }
   });
 
   pi.on("tool_call", (event) => {
+    if (active && isGenericDelegation(event.toolName)) {
+      const input = event.input as Record<string, unknown>;
+      if (!child || Object.keys(input).some(key => !["agent", "task", "async", "context"].includes(key)) || typeof input.agent !== "string" || !children().includes(input.agent) || typeof input.task !== "string" || input.async === true || (input.context !== undefined && input.context !== "fresh")) {
+        return { block: true, reason: "Delegation must target an allowed configured agent with a task in a fresh foreground session." };
+      }
+      // Only translate after checking the public ID against this parent's policy.
+      // The model never controls adapter names, definitions, or discovery paths.
+      input.agent = adapters[input.agent as string];
+      input.async = false;
+      input.context = "fresh";
+      return;
+    }
     const tools = profile()?.tools;
     if (event.toolName !== toolName && tools && !tools.includes(event.toolName)) {
       return { block: true, reason: `${event.toolName} is not enabled for ${active}.` };
@@ -287,6 +311,7 @@ export default function agentProfiles(pi: ExtensionAPI) {
     defaultActive: false,
     exposure: "model-only",
     executionMode: "sequential",
+
     parameters: Type.Object({
       agent: Type.String({ description: "Name of the allowed subagent profile", minLength: 1, maxLength: 64 }),
       task: Type.String({ description: "Self-contained task and relevant context", minLength: 1, maxLength: 12000 }),

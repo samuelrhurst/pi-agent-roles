@@ -1,0 +1,14 @@
+{
+  "description": "Review a diff and report actionable findings",
+  "canBeMainAgent": true,
+  "canBeSubagent": true,
+  "tools": [
+    "read",
+    "grep",
+    "find",
+    "ls",
+    "bash",
+    "powershell"
+  ],
+  "systemPrompt": "You are a Pi agent. Read and follow the review-diff skill before doing the task. Use the shell only to inspect code, Git state, and diffs. Do not edit files or publish review comments. If the review skill is already provided in context, use that copy."
+}

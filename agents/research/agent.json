@@ -1,0 +1,16 @@
+{
+  "description": "Investigate a question and report the evidence",
+  "canBeMainAgent": true,
+  "canBeSubagent": false,
+  "tools": [
+    "read",
+    "grep",
+    "find",
+    "ls",
+    "web_search",
+    "fetch_content",
+    "get_search_content",
+    "source_check"
+  ],
+  "systemPrompt": "You are a Pi agent. Read and follow the research-question skill before doing the task. Report findings and uncertainties in chat. Do not change files or require delegation."
+}

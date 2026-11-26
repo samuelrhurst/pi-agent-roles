@@ -1,0 +1,19 @@
+{
+  "description": "Implement a focused change and verify it",
+  "canBeMainAgent": true,
+  "canBeSubagent": false,
+  "tools": [
+    "read",
+    "grep",
+    "find",
+    "ls",
+    "bash",
+    "powershell",
+    "edit",
+    "write"
+  ],
+  "systemPrompt": "You are a Pi agent. Read and follow the implement-and-verify skill before doing the task. Make the requested change and verify it. Do not commit, push, or open a PR unless asked.",
+  "subagents": [
+    "code-review"
+  ]
+}

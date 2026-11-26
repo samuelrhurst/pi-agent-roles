@@ -17,16 +17,17 @@ export default function (pi: ExtensionAPI) {
       const last = context.messages.at(-1);
       const text = last?.role === "user" ? typeof last.content === "string" ? last.content : last.content
         .map((part) => part.type === "text" ? part.text : "").join("") : "";
-      const delegate = /^delegate (\S+)$/.exec(text)?.[1];
+      const delegation = /^(?:Task: )?delegate (\S+)(?: then (.*))?$/.exec(text);
+      const delegate = delegation?.[1];
       const topic = /^save plan (\S+)$/.exec(text)?.[1];
       const toolCall: ToolCall | undefined = delegate
-        ? { type: "toolCall" as const, id: "delegate_1", name: "delegate_agent", arguments: { agent: delegate, task: "report child setup" } }
+        ? { type: "toolCall" as const, id: "delegate_1", name: tools.includes("subagent") ? "subagent" : "delegate_agent", arguments: { agent: delegate, task: delegation?.[2] ?? "report child setup" } }
         : topic
           ? { type: "toolCall" as const, id: "plan_1", name: "save_agent_plan", arguments: { topic, markdown: "# Test plan\n\n1. Make the change." } }
           : undefined;
       const content: AssistantMessage["content"] = toolCall
         ? [toolCall]
-        : [{ type: "text", text: JSON.stringify({ prompt, tools, text, reasoning: options?.reasoning, pid: process.pid, model: model.id }) }];
+        : [{ type: "text", text: JSON.stringify({ results: context.messages.filter(m => m.role === "toolResult"), prompt, tools, text, reasoning: options?.reasoning, pid: process.pid, model: model.id }) }];
       const message: AssistantMessage = {
         role: "assistant", api: model.api, provider: model.provider, model: model.id,
         content, timestamp: Date.now(), stopReason: toolCall ? "toolUse" : "stop",
